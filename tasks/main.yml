@@ -1,0 +1,57 @@
+# tasks file for vector-role
+- name: Set deb architecture
+  ansible.builtin.set_fact:
+    vector_deb_arch: >-
+      {{ {'x86_64': 'amd64',
+          'aarch64': 'arm64'}[ansible_architecture] | default(ansible_architecture) }}
+
+- name: Get Vector distrib
+  ansible.builtin.get_url:
+    url: "https://packages.timber.io/vector/0.21.1/vector_0.21.1-1.{{ vector_deb_arch }}.deb"
+    dest: "./vector_0.21.1-1.{{ vector_deb_arch }}.deb"
+    mode: 0644
+
+- name: Install Vector packages
+  become: true
+  ansible.builtin.apt:
+    deb: "vector_0.21.1-1.{{ vector_deb_arch }}.deb"
+    state: present
+  notify: Start Vector service
+
+- name: Deploy config Vector
+  ansible.builtin.template:
+    src: vector.j2
+    dest: "{{ vector_config_path }}"
+    mode: 0644
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_gid }}"
+    validate: vector validate --no-environment --config-yaml %s
+  become: true
+  notify: Start Vector service
+
+- name: Creates directory
+  become: true
+  ansible.builtin.file:
+    path: /var/lib/vector/local_logs
+    state: directory
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_gid }}"
+    mode: 0755
+
+- name: Create systemd unit Vector
+  become: true
+  ansible.builtin.template:
+    src: vector.service.j2
+    dest: /etc/systemd/system/vector.service
+    mode: 0644
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_gid }}"
+  notify: Start Vector service
+
+- name: Start Vector service
+  become: true
+  ansible.builtin.systemd:
+    name: vector
+    state: started
+    daemon_reload: true
+
